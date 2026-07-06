@@ -5,21 +5,14 @@ import {
   ArrayNode,
   BlockExpressionNode,
   ElementDeclarationNode,
-  EmptyNode,
   FunctionApplicationNode,
   MetadataDeclarationNode,
   SyntaxNode,
   WildcardNode,
 } from '@/core/types/nodes';
-import {
-  isExpressionAQuotedString,
-  isValidColorOrNone,
-  isValidMetadataValue,
-  isValidName,
-} from '@/core/utils/validate';
+import { isValidMetadataValue, isValidName } from '@/core/utils/validate';
 import { ALLOWED_METADATA_TARGET_KINDS } from '@/core/types';
-import { extractValue } from '@/core/global_modules/metadata/interpret';
-import { OverlapValueKind, findOverlapKey } from '@/core/global_modules/metadata/overlap';
+import { RESHAPE, findOverlapKey } from '@/core/global_modules/metadata/overlap';
 
 export default class MetadataValidator {
   constructor (private compiler: Compiler, private declarationNode: MetadataDeclarationNode) {}
@@ -88,9 +81,8 @@ export default class MetadataValidator {
   }
 
   private validateBody (body?: FunctionApplicationNode | BlockExpressionNode): CompileError[] {
-    if (!body) {
-      return [];
-    }
+    if (!body) return [];
+
     if (body instanceof FunctionApplicationNode) {
       return [
         new CompileError(
@@ -101,10 +93,8 @@ export default class MetadataValidator {
       ];
     }
 
-    const [
-      fields,
-      subs,
-    ] = partition(body.body, (e) => e instanceof FunctionApplicationNode);
+    const [fields, subs] = partition(body.body, (e) => e instanceof FunctionApplicationNode);
+
     return [
       ...this.validateFields(fields as FunctionApplicationNode[]),
       ...this.validateSubElements(subs as ElementDeclarationNode[]),
@@ -127,9 +117,7 @@ export default class MetadataValidator {
     const targetKind = this.declarationNode.getTargetKind();
 
     const errors = subs.flatMap((sub) => {
-      if (!sub.type) {
-        return [];
-      }
+      if (!sub.type) return [];
 
       const subKind = sub.type.value.toLowerCase();
       if (!subKindMap[subKind]) subKindMap[subKind] = [];
@@ -151,23 +139,12 @@ export default class MetadataValidator {
           ];
         }
 
-        const isColorReshape = overlap.reshape === OverlapValueKind.Color
-          || overlap.reshape === OverlapValueKind.HeaderColor;
-        if (isColorReshape && !isValidColorOrNone(sub.body?.callee)) {
+        const behaviour = RESHAPE[overlap.reshape];
+        if (!behaviour.validate(sub.body?.callee)) {
           return [
             new CompileError(
               CompileErrorCode.INVALID_METADATA_FIELD,
-              `'${sub.type.value}' must be a color literal or 'none'`,
-              sub,
-            ),
-          ];
-        }
-
-        if (overlap.reshape === OverlapValueKind.Note && !isExpressionAQuotedString(sub.body?.callee)) {
-          return [
-            new CompileError(
-              CompileErrorCode.INVALID_METADATA_FIELD,
-              `'${sub.type.value}' must be a string`,
+              `'${sub.type.value}' must be ${behaviour.message}`,
               sub,
             ),
           ];
@@ -198,7 +175,7 @@ export default class MetadataValidator {
         return [
           new CompileError(
             CompileErrorCode.INVALID_METADATA_FIELD,
-            'A Metadata field value must be a scalar value',
+            'A Metadata field value must be a string or a color literal',
             sub.body ?? sub,
           ),
         ];
